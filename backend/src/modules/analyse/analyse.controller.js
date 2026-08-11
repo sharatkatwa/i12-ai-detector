@@ -5,8 +5,6 @@ export const analyseTextController = async (req, res) => {
     try {
         const { essay } = req.body;
 
-        console.log(essay);
-
 
         const { data } = await axios.post(
             `${process.env.PYTHON_API_URL}/predict`,

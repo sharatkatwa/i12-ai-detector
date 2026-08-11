@@ -2,6 +2,7 @@ import React, { useState } from "react";
 
 const ReportPanel = ({ report, isLoading }) => {
   const [activeTab, setActiveTab] = useState("paragraphs"); // 'paragraphs' | 'style' | 'stats' | 'language'
+  const [expandedParagraph, setExpandedParagraph] = useState(null);
 
   // 1. Loading State
   if (isLoading) {
@@ -27,7 +28,7 @@ const ReportPanel = ({ report, isLoading }) => {
           Evaluating Admissions Essay
         </h3>
         <p className="text-xs text-slate-400 mt-2 max-w-sm text-center">
-          Running RoBERTa classification, sentence rhythm metrics, POS tagging, and paragraph breakdown...
+          Running linguistic feature detection, sentence length variation metrics, and paragraph breakdown...
         </p>
       </div>
     );
@@ -83,7 +84,7 @@ const ReportPanel = ({ report, isLoading }) => {
     ? data.ai_probability
     : 0;
   const confidence = summary?.confidence || data?.confidence || "Medium";
-  const modelName = summary?.model || "AI Detector Model";
+  const modelName = summary?.model || "Linguistic Feature Detector";
   const processingTime = summary?.processing_time || null;
 
   const isHuman = classification.toLowerCase().includes("human");
@@ -161,13 +162,17 @@ const ReportPanel = ({ report, isLoading }) => {
 
           <div>
             <h3 className="text-xl font-bold text-slate-100">
-              Verdict:{" "}
+              Overall Verdict:{" "}
               <span className={isHuman ? "text-emerald-400" : isAi ? "text-rose-400" : "text-amber-400"}>
                 {classification}
               </span>
             </h3>
             <p className="text-xs text-slate-400 mt-1">
-              Model confidence is rated as <strong className="text-slate-200">{confidence}</strong> based on statistical token features and writing style variance.
+              {paragraphSummary.likely_ai > 0 ? (
+                <>Flagged <strong className="text-rose-400">{paragraphSummary.likely_ai} out of {paragraphSummary.total_paragraphs || 7}</strong> paragraphs as AI-generated ({paragraphSummary.ai_paragraph_percentage ?? 0}%).</>
+              ) : (
+                <>Model confidence rated as <strong className="text-slate-200">{confidence}</strong> based on vocabulary diversity and sentence length variation.</>
+              )}
             </p>
           </div>
         </div>
@@ -243,18 +248,22 @@ const ReportPanel = ({ report, isLoading }) => {
         {activeTab === "paragraphs" && (
           <div className="space-y-3">
             {/* Paragraph Summary Grid */}
-            <div className="grid grid-cols-3 gap-2 text-center text-xs">
+            <div className="grid grid-cols-4 gap-2 text-center text-xs">
               <div className="p-2.5 bg-slate-950/60 rounded-xl border border-slate-800">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold">Total Paragraphs</span>
+                <span className="text-[10px] text-slate-400 uppercase font-semibold">Total</span>
                 <strong className="text-base text-slate-100 block mt-0.5">{paragraphSummary.total_paragraphs || 0}</strong>
               </div>
               <div className="p-2.5 bg-slate-950/60 rounded-xl border border-slate-800">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold">Likely AI</span>
+                <span className="text-[10px] text-emerald-400 uppercase font-semibold">Human</span>
+                <strong className="text-base text-emerald-400 block mt-0.5">{paragraphSummary.likely_human || 0}</strong>
+              </div>
+              <div className="p-2.5 bg-slate-950/60 rounded-xl border border-slate-800">
+                <span className="text-[10px] text-rose-400 uppercase font-semibold">Likely AI</span>
                 <strong className="text-base text-rose-400 block mt-0.5">{paragraphSummary.likely_ai || 0}</strong>
               </div>
               <div className="p-2.5 bg-slate-950/60 rounded-xl border border-slate-800">
-                <span className="text-[10px] text-slate-400 uppercase font-semibold">Too Short</span>
-                <strong className="text-base text-amber-400 block mt-0.5">{paragraphSummary.too_short || 0}</strong>
+                <span className="text-[10px] text-slate-400 uppercase font-semibold">AI Ratio</span>
+                <strong className="text-base text-slate-200 block mt-0.5">{paragraphSummary.ai_paragraph_percentage ?? 0}%</strong>
               </div>
             </div>
 
@@ -262,24 +271,65 @@ const ReportPanel = ({ report, isLoading }) => {
             <div className="space-y-2">
               {paragraphDetails.length > 0 ? (
                 paragraphDetails.map((p, idx) => {
-                  let statusBadge = "bg-slate-800 text-slate-300 border-slate-700";
-                  if (p.status?.toLowerCase().includes("ai")) {
-                    statusBadge = "bg-rose-500/20 text-rose-300 border-rose-500/40";
-                  } else if (p.status?.toLowerCase().includes("human")) {
-                    statusBadge = "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
-                  } else if (p.status?.toLowerCase().includes("short")) {
-                    statusBadge = "bg-amber-500/20 text-amber-300 border-amber-500/40";
+                  const isExpanded = expandedParagraph === idx;
+                  const predClass = p.prediction?.classification || p.status || "Analyzed";
+                  const pProbability = p.prediction?.ai_probability ?? 0;
+                  const pConfidence = p.prediction?.confidence || "";
+                  const isPai = predClass.toLowerCase().includes("ai");
+                  const isPhuman = predClass.toLowerCase().includes("human");
+
+                  let badgeClasses = "bg-amber-500/20 text-amber-300 border-amber-500/40";
+                  if (isPai) {
+                    badgeClasses = "bg-rose-500/20 text-rose-300 border-rose-500/40";
+                  } else if (isPhuman) {
+                    badgeClasses = "bg-emerald-500/20 text-emerald-300 border-emerald-500/40";
                   }
 
                   return (
-                    <div key={idx} className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl flex items-center justify-between text-xs gap-3">
-                      <div className="flex-1 truncate">
-                        <span className="font-bold text-slate-400 mr-2">#{p.paragraph}</span>
-                        <span className="text-slate-200 italic">"{p.preview}"</span>
+                    <div
+                      key={idx}
+                      className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl text-xs space-y-2 transition-all hover:border-slate-700"
+                    >
+                      <div
+                        onClick={() => setExpandedParagraph(isExpanded ? null : idx)}
+                        className="flex items-center justify-between cursor-pointer gap-3"
+                      >
+                        <div className="flex-1 truncate">
+                          <span className="font-bold text-slate-400 mr-2">Para #{p.paragraph}</span>
+                          <span className="text-slate-200 italic">"{p.preview}"</span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className={`px-2.5 py-1 rounded-lg border font-semibold text-[11px] ${badgeClasses}`}>
+                            {isPai ? `AI (${pProbability}%)` : isPhuman ? `Human (${pProbability}%)` : p.status}
+                          </span>
+                          <svg
+                            className={`w-4 h-4 text-slate-400 transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                          </svg>
+                        </div>
                       </div>
-                      <span className={`px-2.5 py-1 rounded-lg border font-semibold shrink-0 text-[11px] ${statusBadge}`}>
-                        {p.status}
-                      </span>
+
+                      {/* Expanded Paragraph Sub-Metrics */}
+                      {isExpanded && (
+                        <div className="pt-2 border-t border-slate-800/80 grid grid-cols-3 gap-2 bg-slate-900/60 p-2.5 rounded-lg text-[11px]">
+                          <div>
+                            <span className="text-slate-400 block">Word Count:</span>
+                            <strong className="text-slate-200 font-semibold">{p.metrics?.word_count ?? 'N/A'} words</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block">Vocab Diversity:</span>
+                            <strong className="text-indigo-300 font-semibold">{p.metrics?.vocabulary_diversity ?? 'N/A'} (TTR)</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block">Sentence Variance:</span>
+                            <strong className="text-purple-300 font-semibold">{p.metrics?.sentence_length_variation ?? 'N/A'}</strong>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })

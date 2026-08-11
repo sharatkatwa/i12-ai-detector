@@ -9,7 +9,7 @@ def build_report(prediction, metrics, paragraph_analysis):
         "ai_probability": prediction["ai_probability"],
         "confidence": prediction["confidence"],
         "processing_time": prediction["processing_time"],
-        "model": "roberta-base-openai-detector"
+        "model": "Random Forest - Linguistic Feature Detector"
         },
         **metrics,
         "reasons": reasons,
